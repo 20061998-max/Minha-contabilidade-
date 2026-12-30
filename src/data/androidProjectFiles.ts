@@ -209,11 +209,30 @@ include(":app")
     name: 'gradle.properties',
     group: 'Gradle Scripts',
     language: 'properties',
-    summary: 'Flags recomendadas para builds Kotlin/Compose no Android Studio.',
+    summary: 'Flags recomendadas para builds Kotlin/Compose no Android Studio e no GitHub Actions.',
     content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+org.gradle.parallel=true
+org.gradle.caching=true
 android.useAndroidX=true
+android.enableJetifier=false
 kotlin.code.style=official
 android.nonTransitiveRClass=true
+`,
+  },
+  {
+    id: 'gradle-wrapper-properties',
+    path: 'gradle/wrapper/gradle-wrapper.properties',
+    name: 'gradle-wrapper.properties',
+    group: 'Gradle Scripts',
+    language: 'properties',
+    summary: 'Fixa a versão do Gradle (8.10.2) compatível com AGP 8.7.3, Kotlin 2.0.21 e Java 17.',
+    content: `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
 `,
   },
   {
@@ -5525,7 +5544,7 @@ fun ProvideResponsiveLayout(content: @Composable () -> Unit) {
     group: 'GitHub Actions & Docs',
     language: 'yaml',
     summary:
-      'Compila o APK automaticamente toda vez que você subir o código no GitHub (ou clicar em Run workflow) e disponibiliza o arquivo pronto em Actions/Releases.',
+      'Compila o APK automaticamente ao enviar o código para o GitHub (mesmo se estiver em subpasta), salva nos Artifacts por 90 dias e publica download direto em Releases.',
     content: `name: Gerar APK - Minha Contabilidade
 
 on:
@@ -5541,6 +5560,10 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -5553,6 +5576,22 @@ jobs:
       - name: Baixar código do repositório
         uses: actions/checkout@v4
 
+      - name: Localizar pasta do projeto Android
+        id: locate
+        run: |
+          if [ -f "settings.gradle.kts" ]; then
+            echo "project_dir=." >> "$GITHUB_OUTPUT"
+          else
+            FOUND="$(find . -maxdepth 3 -name "settings.gradle.kts" -print -quit)"
+            if [ -z "$FOUND" ]; then
+              echo "ERRO: settings.gradle.kts não encontrado no repositório."
+              exit 1
+            fi
+            DIR="$(dirname "$FOUND")"
+            echo "project_dir=$DIR" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Projeto Android detectado em: $(cat "$GITHUB_OUTPUT")"
+
       - name: Configurar Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
@@ -5562,10 +5601,10 @@ jobs:
       - name: Configurar Android SDK (API 35)
         uses: android-actions/setup-android@v3
 
-      - name: Instalar plataforma Android 35
+      - name: Instalar plataforma Android 35 e ferramentas
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Configurar Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -5573,23 +5612,55 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Compilar APK Debug
-        run: gradle assembleDebug --no-daemon
+        working-directory: \${{ steps.locate.outputs.project_dir }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon --stacktrace
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
 
-      - name: Listar APK gerado
-        run: ls -lh app/build/outputs/apk/debug/
+      - name: Preparar APK e checksum SHA-256
+        run: |
+          rm -rf dist-apk
+          mkdir -p dist-apk
+          cp "\${{ steps.locate.outputs.project_dir }}"/app/build/outputs/apk/debug/*.apk dist-apk/
+          (cd dist-apk && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist-apk/
+          cat dist-apk/SHA256SUMS.txt
 
-      - name: Disponibilizar APK nos Artifacts
+      - name: Disponibilizar APK nos Artifacts (90 dias)
         uses: actions/upload-artifact@v4
         with:
           name: Minha-Contabilidade-APK
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 30
+          path: |
+            dist-apk/*.apk
+            dist-apk/SHA256SUMS.txt
+          retention-days: 90
+          if-no-files-found: error
 
-      - name: Publicar Release automática (quando subir tag v*)
+      - name: Publicar APK mais recente na aba Releases (push em main/master)
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Minha Contabilidade - Último APK"
+          body: |
+            APK compilado automaticamente pelo GitHub Actions.
+            Baixe o arquivo \`.apk\` abaixo diretamente no celular para instalar.
+          make_latest: "true"
+          files: |
+            dist-apk/*.apk
+            dist-apk/SHA256SUMS.txt
+
+      - name: Publicar Release versionada (quando subir tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/*.apk
+          files: |
+            dist-apk/*.apk
+            dist-apk/SHA256SUMS.txt
           generate_release_notes: true
 `,
   },
@@ -5627,7 +5698,7 @@ Aplicativo Android 100% nativo em **Kotlin + Jetpack Compose** (\`minSdk 24\`, \
 
 - Bloqueio de licença offline por hardware (\`ANDROID_ID\` + SHA-256 + \`HmacSHA256\`)
 - Painel administrativo oculto (5 toques rápidos em \`Ativação Necessária\`)
-- Cofres isolados **Empresa** e **Pessoal** + **Orçamento** (Renda Mensal, Contas do Mês, Fundo de Emergência e Metas)
+- Cofres isolados **Empresa** e **Pessoal** + **Orçamento** (Renda Mensal, Contas do Mês, Fundo de Emergência e Metas com saldo atualizado)
 - Perfil personalizável (ex: *Contabilidade Família Roque*)
 - Navegação mensal, busca em tempo real, filtros rápidos (Todos, Entradas, Saídas, Fiado) e edição completa de lançamentos
 - Backup e restauração 100% offline (\`.json\`) e exportação de planilha Excel (\`.csv\` UTF-8) via Android SAF
@@ -5639,10 +5710,13 @@ Aplicativo Android 100% nativo em **Kotlin + Jetpack Compose** (\`minSdk 24\`, \
 ## Como gerar o APK automaticamente no GitHub
 
 1. Crie um repositório no GitHub (público ou privado).
-2. Envie todos os arquivos desta pasta para a branch \`main\` (inclua a pasta oculta \`.github/workflows/build-apk.yml\`).
-3. Abra a aba **Actions** no GitHub e clique na execução **Gerar APK - Minha Contabilidade**.
-4. Ao finalizar (cerca de 2 a 4 minutos), baixe o arquivo em **Artifacts → Minha-Contabilidade-APK**.
-5. *(Opcional)* Para criar um link direto de download na aba **Releases**, envie uma tag como \`v1.0.0\`.
+2. Baixe o ZIP no painel **Administrador → Baixar Projeto .ZIP** e extraia a pasta \`MinhaContabilidade\`.
+3. Envie **todo o conteúdo** dessa pasta para a branch \`main\` — atenção para incluir a pasta oculta \`.github/workflows/build-apk.yml\` (se usar o site do GitHub, prefira **GitHub Desktop** ou \`git push\` para não pular arquivos ocultos).
+4. Assim que o envio terminar, a aba **Actions** iniciará automaticamente o workflow **Gerar APK - Minha Contabilidade** (cerca de 2 a 4 minutos).
+5. Ao concluir, você pode baixar o APK pronto de duas formas:
+   - **Link direto para o celular:** aba **Releases → Minha Contabilidade - Último APK** (\`Minha-Contabilidade-v1.0.0-debug.apk\`).
+   - **Pelos Artifacts:** aba **Actions → última execução → Minha-Contabilidade-APK** (fica salvo por 90 dias, junto com \`SHA256SUMS.txt\`).
+6. *(Opcional)* Ao criar uma tag como \`v1.0.0\`, o GitHub também publica uma **Release versionada** automaticamente.
 `,
   },
 ];

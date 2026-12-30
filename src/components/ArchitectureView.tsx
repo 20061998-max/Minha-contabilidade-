@@ -92,7 +92,7 @@ const CHECKLIST_ROWS = [
   {
     title: 'Build automático do APK via GitHub Actions',
     detail:
-      'O workflow .github/workflows/build-apk.yml compila o APK em nuvem com Java 17, Android SDK 35 e Gradle 8.10.2 a cada push, pull request ou execução manual, publicando também Releases automáticas em tags v*.',
+      'O workflow .github/workflows/build-apk.yml detecta o projeto automaticamente, compila com Java 17, Android SDK 35 e Gradle 8.10.2 a cada push e publica o APK em Releases (download direto) e Artifacts (90 dias) com checksum SHA-256.',
   },
   {
     title: 'Backup completo offline (.json) e Planilha Excel (.csv)',
@@ -333,8 +333,8 @@ export const ArchitectureView: React.FC<ArchitectureViewProps> = ({ onNotify }) 
         <ol className="space-y-2 text-sm text-[#94A3B8] list-decimal list-inside leading-relaxed">
           <li>Crie um repositório no GitHub e envie todo o conteúdo da pasta <span className="font-mono text-[#E6EDF3]">MinhaContabilidade</span> (incluindo a pasta oculta <span className="font-mono text-[#E6EDF3]">.github/workflows/build-apk.yml</span>).</li>
           <li>No GitHub, abra a aba <strong className="text-[#E6EDF3]">Actions</strong> e acompanhe a execução <strong className="text-[#E6EDF3]">Gerar APK - Minha Contabilidade</strong>.</li>
-          <li>Ao concluir, baixe o APK pronto (<span className="font-mono text-[#E6EDF3]">Minha-Contabilidade-v1.0.0-debug.apk</span>) dentro de <strong className="text-[#E6EDF3]">Artifacts → Minha-Contabilidade-APK</strong>.</li>
-          <li>Opcionalmente, crie uma tag como <span className="font-mono text-[#E6EDF3]">v1.0.0</span> para publicar automaticamente o APK na aba <strong className="text-[#E6EDF3]">Releases</strong>.</li>
+          <li>Ao concluir, baixe o APK pronto (<span className="font-mono text-[#E6EDF3]">Minha-Contabilidade-v1.0.0-debug.apk</span>) direto na aba <strong className="text-[#E6EDF3]">Releases → Minha Contabilidade - Último APK</strong> ou em <strong className="text-[#E6EDF3]">Actions → Artifacts → Minha-Contabilidade-APK</strong> (90 dias).</li>
+          <li>Para versões numeradas, envie uma tag como <span className="font-mono text-[#E6EDF3]">v1.0.0</span> e o GitHub criará a Release versionada automaticamente.</li>
         </ol>
       </section>
     </div>
