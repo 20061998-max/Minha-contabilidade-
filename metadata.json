@@ -1,0 +1,6 @@
+{
+  "name": "Gestão Offline — Android Kotlin",
+  "description": "Código-fonte completo em Kotlin e Jetpack Compose (minSdk 24, targetSdk 35) para aplicativo Android 100% offline de gestão financeira pessoal e empresarial com licenciamento por hardware, mais simulador interativo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
